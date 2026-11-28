@@ -1,26 +1,8 @@
-{
-  "schemaVersion": 1,
-  "id": "autocart",
-  "version": "1.0.0",
-  "name": "AutoCart",
-  "description": "Автоматизация тележек в Minecraft",
-  "authors": ["s7nnsyx"],
-  "contact": {},
-  "license": "MIT",
-  "icon": "assets/autocart/icon.png",
-  "environment": "*",
-  "entrypoints": {
-    "main": [
-      "net.example.autocart.AutoCart"
-    ],
-    "client": [
-      "net.example.autocart.AutoCartMod"
-    ]
-  },
-  "depends": {
-    "fabricloader": ">=0.15.0",
-    "minecraft": "~1.20.1",
-    "java": ">=17",
-    "fabric-api": "*"
-  }
+"entrypoints": {
+  "main": [
+    "net.example.autocart.AutoCart"
+  ],
+  "client": [
+    "net.example.autocart.AutoCartMod"
+  ]
 }
