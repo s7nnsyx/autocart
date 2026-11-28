@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "autocart",
+  "version": "1.0.0",
+  "name": "Auto Cart",
+  "description": "Auto Cart Mod",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "net.example.autocart.AutoCartMod"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.15.11",
+    "minecraft": "~1.20.1",
+    "fabric-api": "*"
+  }
+}
