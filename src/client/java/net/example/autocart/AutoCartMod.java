@@ -107,14 +107,14 @@ public class AutoCartMod implements ClientModInitializer {
         int s = slot(mc, item);
         if (s < 0) return false;
 
-        int prev = mc.player.getInventory().selected;
-        mc.player.getInventory().selected = s;
+        int prev = mc.player.getInventory().getSelectedSlot();
+        mc.player.getInventory().setSelectedSlot(s);
         mc.player.connection.send(new ServerboundSetCarriedItemPacket(s));
 
         BlockHitResult hit = new BlockHitResult(hitPoint, Direction.UP, target, false);
         InteractionResult r = mc.gameMode.useItemOn(mc.player, InteractionHand.MAIN_HAND, hit);
 
-        mc.player.getInventory().selected = prev;
+        mc.player.getInventory().setSelectedSlot(prev);
         mc.player.connection.send(new ServerboundSetCarriedItemPacket(prev));
 
         if (r.consumesAction()) {
