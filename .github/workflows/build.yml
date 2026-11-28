@@ -1,8 +1,11 @@
 name: Build Mod
+
 on: [push, workflow_dispatch]
+
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -13,16 +16,16 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Setup Gradle
+      - name: Build with Gradle
         uses: gradle/actions/setup-gradle@v3
         with:
           gradle-version: '8.3'
-
-      - name: Build JAR
-        run: chmod +x gradlew && ./gradlew build || gradle build
-
-      - name: Upload
+      
+      - name: Compile and Build
+        run: gradle build
+      
+      - name: Upload Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MyModJar
+          name: AutoCart-JAR
           path: build/libs/*.jar
