@@ -6,22 +6,26 @@ jobs:
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
-        with:
-          clean: true # Автоматическая безопасная очистка от GitHub
 
-      - name: Clone Template Mod
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.3'
+
+      - name: Build Mod JAR
         run: |
-          # Скачиваем чистый официальный шаблон Fabric мода во временную папку
-          git clone --depth=1 https://github.com template
-          
-          # Переносим служебные файлы сборщика Gradle из шаблона в рабочую зону
-          cp -r template/gradle template/gradlew template/build.gradle template/settings.gradle ./
-          
-          # Создаем чистые папки под наш код
+          # Принудительно генерируем правильную структуру перед запуском сборщика
+          rm -rf src/main/java
           mkdir -p src/main/java/net/example/autocart
           mkdir -p src/main/resources
-          
-          # Записываем точку входа AutoCart.java
+
+          # Создаем файл AutoCart.java
           cat << 'EOF' > src/main/java/net/example/autocart/AutoCart.java
           package net.example.autocart;
           import net.fabricmc.api.ModInitializer;
@@ -30,7 +34,7 @@ jobs:
           }
           EOF
 
-          # Записываем основной код мода AutoCartMod.java
+          # Создаем файл AutoCartMod.java
           cat << 'EOF' > src/main/java/net/example/autocart/AutoCartMod.java
           package net.example.autocart;
           import net.fabricmc.api.ClientModInitializer;
@@ -137,7 +141,7 @@ jobs:
           }
           EOF
 
-          # Настраиваем конфигурационный файл fabric.mod.json
+          # Создаем файл fabric.mod.json
           cat << 'EOF' > src/main/resources/fabric.mod.json
           {
             "schemaVersion": 1,
@@ -158,18 +162,9 @@ jobs:
           }
           EOF
 
-      - name: Setup Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: 'temurin'
-          java-version: '17'
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-
-      - name: Build Mod JAR
-        run: ./gradlew build
-
+          # Запуск сборки через установленный глобальный gradle
+          gradle build
+          
       - name: Upload Artifact
         uses: actions/upload-artifact@v4
         with:
