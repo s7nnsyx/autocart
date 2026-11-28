@@ -4,28 +4,21 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
-
-      - name: Setup Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: 'temurin'
-          java-version: '17'
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.3'
-
-      - name: Build Mod JAR
+      - name: Hard Reset and Clone Clean Template
         run: |
-          # Принудительно генерируем правильную структуру перед запуском сборщика
-          rm -rf src/main/java
+          # Чистим папку от каши файлов, чтобы git clone не выдавал ошибку 128
+          rm -rf ./* .* 2>/dev/null || true
+          # Скачиваем чистый официальный шаблон Fabric мода под 1.20.1
+          git clone --depth=1 https://github.com .
+          # Сносим стандартный тестовый код шаблона
+          rm -rf src/main/java/net/fabricmc/example/*
+          
+      - name: Inject AutoCart Code
+        run: |
+          # Создаем правильную структуру папок для нашего мода
           mkdir -p src/main/java/net/example/autocart
-          mkdir -p src/main/resources
-
-          # Создаем файл AutoCart.java
+          
+          # Записываем точку входа AutoCart.java
           cat << 'EOF' > src/main/java/net/example/autocart/AutoCart.java
           package net.example.autocart;
           import net.fabricmc.api.ModInitializer;
@@ -34,7 +27,7 @@ jobs:
           }
           EOF
 
-          # Создаем файл AutoCartMod.java
+          # Записываем основной рабочий код AutoCartMod.java
           cat << 'EOF' > src/main/java/net/example/autocart/AutoCartMod.java
           package net.example.autocart;
           import net.fabricmc.api.ClientModInitializer;
@@ -141,7 +134,7 @@ jobs:
           }
           EOF
 
-          # Создаем файл fabric.mod.json
+          # Генерируем правильный fabric.mod.json под наши точки входа
           cat << 'EOF' > src/main/resources/fabric.mod.json
           {
             "schemaVersion": 1,
@@ -162,9 +155,18 @@ jobs:
           }
           EOF
 
-          # Запуск сборки через установленный глобальный gradle
-          gradle build
-          
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run Build
+        run: chmod +x gradlew && ./gradlew build
+
       - name: Upload Artifact
         uses: actions/upload-artifact@v4
         with:
