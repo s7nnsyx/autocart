@@ -1,8 +1,24 @@
-"entrypoints": {
-  "main": [
-    "net.example.autocart.AutoCart"
-  ],
-  "client": [
-    "net.example.autocart.AutoCartMod"
-  ]
+{
+  "schemaVersion": 1,
+  "id": "autocart",
+  "version": "${version}",
+  "name": "AutoCart",
+  "description": "Auto cart mod",
+  "authors": ["s7nnsyx"],
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "main": [
+      "net.example.autocart.AutoCart"
+    ],
+    "client": [
+      "net.example.autocart.AutoCartMod"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.15.0",
+    "minecraft": "~1.20.1",
+    "java": ">=17",
+    "fabric-api": "*"
+  }
 }
