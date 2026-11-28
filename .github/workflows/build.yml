@@ -4,9 +4,16 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Clone Clean Fabric Template
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Hard Clean and Clone Template
         run: |
+          # Полностью очищаем рабочую папку, чтобы Git не выдавал ошибку 128
+          rm -rf ./* .* 2>/dev/null || true
+          # Скачиваем чистый официальный шаблон Fabric мода
           git clone --depth=1 https://github.com .
+          # Удаляем стандартный пример кода шаблона
           rm -rf src/main/java/net/fabricmc/example/*
           
       - name: Create AutoCart Mod Files
@@ -159,7 +166,7 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build Mod JAR
+      - name: Build Mod豪 JAR
         run: ./gradlew build
 
       - name: Upload Artifact
