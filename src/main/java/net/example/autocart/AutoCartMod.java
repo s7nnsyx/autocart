@@ -17,7 +17,10 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.RaycastContext;
-import java.util.*;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
 
 public class AutoCartMod implements ClientModInitializer {
     private final Set<Integer> done = new HashSet<>();
@@ -71,7 +74,8 @@ public class AutoCartMod implements ClientModInitializer {
     }
 
     private BlockPos predict(MinecraftClient mc, PersistentProjectileEntity p) {
-        Vec3d pos = p.getPos(), v = p.getVelocity();
+        Vec3d pos = p.getPos();
+        Vec3d v = p.getVelocity();
         for (int i = 0; i < 100; i++) {
             Vec3d prev = pos;
             pos = pos.add(v);
