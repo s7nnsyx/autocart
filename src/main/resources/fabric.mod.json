@@ -12,6 +12,9 @@
   "entrypoints": {
     "main": [
       "net.example.autocart.AutoCart"
+    ],
+    "client": [
+      "net.example.autocart.AutoCartMod"
     ]
   },
   "depends": {
