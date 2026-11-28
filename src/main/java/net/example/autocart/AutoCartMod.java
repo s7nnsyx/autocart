@@ -17,54 +17,86 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.RaycastContext;
-
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 
 public class AutoCartMod implements ClientModInitializer {
-
-    private static final int MAX_PREDICTION_TICKS = 100;
-    private static final double ARROW_GRAVITY = 0.05D;
-    private static final double RANGE = 4.5D;
-
-    private final Set<Integer> finishedArrows = new HashSet<>();
-    private final Map<Integer, BlockPos> landingCache = new HashMap<>();
-    private final Map<Integer, Integer> placeStages = new HashMap<>();
+    private final Set<Integer> done = new HashSet<>();
+    private final Map<Integer, BlockPos> landing = new HashMap<>();
+    private final Map<Integer, Integer> stage = new HashMap<>();
 
     @Override
     public void onInitializeClient() {
-        ClientTickEvents.END_CLIENT_TICK.register(this::onClientTick);
+        ClientTickEvents.END_CLIENT_TICK.register(this::tick);
     }
 
-    private void onClientTick(MinecraftClient mc) {
+    private void tick(MinecraftClient mc) {
         if (mc.player == null || mc.world == null || mc.interactionManager == null) return;
-
-        for (Entity entity : mc.world.getEntities()) {
-            if (!(entity instanceof PersistentProjectileEntity projectile) || entity instanceof TridentEntity) {
-                continue;
+        for (Entity e : mc.world.getEntities()) {
+            if (!(e instanceof PersistentProjectileEntity p) || e instanceof TridentEntity) continue;
+            if (p.getOwner() != mc.player || done.contains(p.getId())) continue;
+            int id = p.getId();
+            BlockPos pos = landing.get(id);
+            if (pos == null) {
+                if (slot(mc, Items.RAIL) < 0 || slot(mc, Items.TNT_MINECART) < 0) continue;
+                pos = predict(mc, p);
+                if (pos == null) { done.add(id); continue; }
+                if (mc.player.squaredDistanceTo(Vec3d.ofCenter(pos)) > 20.25) continue;
+                landing.put(id, pos);
+                stage.put(id, 0);
             }
-
-            if (projectile.getOwner() != mc.player) continue;
-
-            int id = projectile.getId();
-            if (finishedArrows.contains(id)) continue;
-
-            BlockPos landingPos = landingCache.get(id);
-            if (landingPos == null) {
-                if (!hasRequiredItems(mc)) continue;
-
-                BlockPos predicted = predictLanding(mc, projectile);
-                if (predicted == null) {
-                    finishArrow(id);
-                    continue;
+            if (stage.getOrDefault(id, 0) == 0) {
+                int s = slot(mc, Items.RAIL);
+                if (s < 0) { finish(id); continue; }
+                int prev = mc.player.getInventory().selectedSlot;
+                mc.player.getInventory().selectedSlot = s;
+                if (place(mc, pos)) stage.put(id, 1); else finish(id);
+                mc.player.getInventory().selectedSlot = prev;
+            } else {
+                int s = slot(mc, Items.TNT_MINECART);
+                if (s >= 0) {
+                    int prev = mc.player.getInventory().selectedSlot;
+                    mc.player.getInventory().selectedSlot = s;
+                    place(mc, pos);
+                    mc.player.getInventory().selectedSlot = prev;
                 }
+                finish(id);
+            }
+        }
+    }
 
-                if (mc.player.squaredDistanceTo(Vec3d.ofCenter(predicted)) > RANGE * RANGE) {
-                    continue;
-                }
+    private void finish(int id) {
+        done.add(id);
+        landing.remove(id);
+        stage.remove(id);
+    }
 
-                landingPos = predicted;
-                landingCache.put(id, landingPos);
-                placeStages.put(id,
+    private BlockPos predict(MinecraftClient mc, PersistentProjectileEntity p) {
+        Vec3d pos = p.getPos(), v = p.getVelocity();
+        for (int i = 0; i < 100; i++) {
+            Vec3d prev = pos;
+            pos = pos.add(v);
+            boolean water = mc.world.getBlockState(BlockPos.ofFloored(prev)).getFluidState().isIn(FluidTags.WATER);
+            double d = water ? 0.6 : 0.99;
+            v = new Vec3d(v.x * d, (v.y - 0.05) * d, v.z * d);
+            BlockHitResult hit = mc.world.raycast(new RaycastContext(prev, pos, RaycastContext.ShapeType.COLLIDER, RaycastContext.FluidHandling.NONE, p));
+            if (hit.getType() != HitResult.Type.MISS) {
+                BlockPos base = hit.getBlockPos();
+                BlockPos pref = base.offset(hit.getSide());
+                return mc.world.getBlockState(pref).isReplaceable() ? pref : base.up();
+            }
+        }
+        return null;
+    }
+
+    private boolean place(MinecraftClient mc, BlockPos pos) {
+        BlockHitResult hit = new BlockHitResult(new Vec3d(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5), Direction.UP, pos.down(), false);
+        ActionResult r = mc.interactionManager.interactBlock(mc.player, Hand.MAIN_HAND, hit);
+        if (r.isAccepted()) { mc.player.swingHand(Hand.MAIN_HAND); return true; }
+        return false;
+    }
+
+    private int slot(MinecraftClient mc, Item item) {
+        for (int i = 0; i < 9; i++) if (mc.player.getInventory().getStack(i).isOf(item)) return i;
+        return -1;
+    }
+}
