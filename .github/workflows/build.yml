@@ -6,17 +6,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       
+      - name: Auto Clean Repository
+        run: |
+          rm -f autocating robot sbor test Test
+          echo "Лишние файлы успешно удалены роботом!"
+      
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '17'
           
-      - name: Setup Gradle and Build
+      - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v3
         with:
-          gradle-version: '8.5'
-          arguments: build
+          gradle-version: '8.3'
+          cache-disabled: true
+          
+      - name: Build with Gradle
+        run: chmod +x gradlew && ./gradlew build || gradle build
           
       - name: Upload Artifact
         uses: actions/upload-artifact@v4
