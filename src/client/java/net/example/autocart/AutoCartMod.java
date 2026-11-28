@@ -17,6 +17,8 @@ import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.HashMap;
 import java.util.HashSet;
@@ -25,7 +27,9 @@ import java.util.Map;
 import java.util.Set;
 
 public class AutoCartMod implements ClientModInitializer {
+    private static final Logger LOGGER = LoggerFactory.getLogger("autocart");
     private static final int TIMEOUT_TICKS = 40;
+    private static final double MAX_REACH = 4.5;
 
     private final Set<Integer> seen = new HashSet<>();
     private final Map<Integer, Pending> pending = new HashMap<>();
@@ -41,6 +45,7 @@ public class AutoCartMod implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        LOGGER.info("[AutoCart] client module initialized");
         ClientTickEvents.END_CLIENT_TICK.register(this::tick);
     }
 
@@ -50,19 +55,45 @@ public class AutoCartMod implements ClientModInitializer {
         // 1. Для каждой своей стрелы в полёте предсказываем точку приземления и ставим рельс
         for (Entity e : mc.level.entitiesForRendering()) {
             if (!(e instanceof Projectile p)) continue;
-            if (!e.getClass().getSimpleName().equals("Arrow")) continue; // только обычные стрелы
             if (p.getOwner() != mc.player) continue;
 
             int id = p.getId();
             if (seen.contains(id)) continue;
-            if (slot(mc, Items.RAIL) < 0 || slot(mc, Items.TNT_MINECART) < 0) continue;
+
+            String cls = e.getClass().getName();
+            if (!e.getClass().getSimpleName().equals("Arrow")) {
+                LOGGER.info("[AutoCart] own projectile skipped, class={}", cls);
+                seen.add(id);
+                continue;
+            }
+
+            LOGGER.info("[AutoCart] own arrow id={} class={} at {}", id, cls, p.position());
+
+            if (slot(mc, Items.RAIL) < 0 || slot(mc, Items.TNT_MINECART) < 0) {
+                LOGGER.info("[AutoCart] rail or TNT minecart missing in hotbar (slots 1-9)");
+                continue;
+            }
 
             BlockPos pos = predict(mc, p);
-            if (pos == null || mc.player.distanceToSqr(Vec3.atCenterOf(pos)) > 20.25) continue;
+            if (pos == null) {
+                LOGGER.info("[AutoCart] landing point not found within 100 steps");
+                seen.add(id);
+                continue;
+            }
+
+            double dist = Math.sqrt(mc.player.distanceToSqr(Vec3.atCenterOf(pos)));
+            if (dist > MAX_REACH) {
+                LOGGER.info("[AutoCart] landing {} is {} blocks away, max {}",
+                        pos, String.format("%.1f", dist), MAX_REACH);
+                continue;
+            }
 
             seen.add(id);
+            LOGGER.info("[AutoCart] landing point {}, placing rail", pos);
             if (useItemOn(mc, Items.RAIL, pos.below(), Vec3.atCenterOf(pos.below()).add(0, 0.5, 0))) {
                 pending.put(id, new Pending(pos));
+            } else {
+                LOGGER.info("[AutoCart] rail placement failed");
             }
         }
 
@@ -73,6 +104,7 @@ public class AutoCartMod implements ClientModInitializer {
             p.age++;
             if (p.age < 2) continue; // даём клиенту обновить блоки
             boolean placed = useItemOn(mc, Items.TNT_MINECART, p.pos, Vec3.atCenterOf(p.pos));
+            LOGGER.info("[AutoCart] minecart at {} placed={} age={}", p.pos, placed, p.age);
             if (placed || p.age > TIMEOUT_TICKS) it.remove();
         }
     }
@@ -105,7 +137,10 @@ public class AutoCartMod implements ClientModInitializer {
     /** Кликает по target со стороны UP, держа нужный предмет в руке. */
     private boolean useItemOn(Minecraft mc, Item item, BlockPos target, Vec3 hitPoint) {
         int s = slot(mc, item);
-        if (s < 0) return false;
+        if (s < 0) {
+            LOGGER.info("[AutoCart] {} not found in hotbar", item);
+            return false;
+        }
 
         int prev = mc.player.getInventory().getSelectedSlot();
         mc.player.getInventory().setSelectedSlot(s);
@@ -113,6 +148,7 @@ public class AutoCartMod implements ClientModInitializer {
 
         BlockHitResult hit = new BlockHitResult(hitPoint, Direction.UP, target, false);
         InteractionResult r = mc.gameMode.useItemOn(mc.player, InteractionHand.MAIN_HAND, hit);
+        LOGGER.info("[AutoCart] use {} on {} -> {}", item, target, r);
 
         mc.player.getInventory().setSelectedSlot(prev);
         mc.player.connection.send(new ServerboundSetCarriedItemPacket(prev));
