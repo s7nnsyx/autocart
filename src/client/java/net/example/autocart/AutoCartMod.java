@@ -10,6 +10,7 @@ import net.minecraft.tags.FluidTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
@@ -55,19 +56,13 @@ public class AutoCartMod implements ClientModInitializer {
         // 1. Для каждой своей стрелы в полёте предсказываем точку приземления и ставим рельс
         for (Entity e : mc.level.entitiesForRendering()) {
             if (!(e instanceof Projectile p)) continue;
+            if (e.getType() != EntityType.ARROW) continue; // только обычные стрелы
             if (p.getOwner() != mc.player) continue;
 
             int id = p.getId();
             if (seen.contains(id)) continue;
 
-            String cls = e.getClass().getName();
-            if (!e.getClass().getSimpleName().equals("Arrow")) {
-                LOGGER.info("[AutoCart] own projectile skipped, class={}", cls);
-                seen.add(id);
-                continue;
-            }
-
-            LOGGER.info("[AutoCart] own arrow id={} class={} at {}", id, cls, p.position());
+            LOGGER.info("[AutoCart] own arrow id={} at {}", id, p.position());
 
             if (slot(mc, Items.RAIL) < 0 || slot(mc, Items.TNT_MINECART) < 0) {
                 LOGGER.info("[AutoCart] rail or TNT minecart missing in hotbar (slots 1-9)");
@@ -85,6 +80,7 @@ public class AutoCartMod implements ClientModInitializer {
             if (dist > MAX_REACH) {
                 LOGGER.info("[AutoCart] landing {} is {} blocks away, max {}",
                         pos, String.format("%.1f", dist), MAX_REACH);
+                seen.add(id);
                 continue;
             }
 
