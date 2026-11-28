@@ -8,17 +8,13 @@
   "license": "MIT",
   "environment": "client",
   "entrypoints": {
-    "main": [
-      "net.example.autocart.AutoCart"
-    ],
-    "client": [
-      "net.example.autocart.AutoCartMod"
-    ]
+    "main": ["net.example.autocart.AutoCart"],
+    "client": ["net.example.autocart.AutoCartMod"]
   },
   "depends": {
     "fabricloader": ">=0.15.0",
-    "minecraft": "~1.20.1",
-    "java": ">=17",
+    "minecraft": "~1.21.11",
+    "java": ">=21",
     "fabric-api": "*"
   }
 }
