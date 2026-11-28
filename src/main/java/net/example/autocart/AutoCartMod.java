@@ -2,105 +2,132 @@ package net.example.autocart;
 
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.projectile.PersistentProjectileEntity;
-import net.minecraft.entity.projectile.TridentEntity;
-import net.minecraft.item.Item;
-import net.minecraft.item.Items;
-import net.minecraft.registry.tag.FluidTags;
-import net.minecraft.util.ActionResult;
-import net.minecraft.util.Hand;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.hit.HitResult;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.world.RaycastContext;
+import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
+import net.minecraft.tags.FluidTags;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.projectile.Projectile;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
+
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.Map;
 import java.util.Set;
 
 public class AutoCartMod implements ClientModInitializer {
-    private final Set<Integer> done = new HashSet<>();
-    private final Map<Integer, BlockPos> landing = new HashMap<>();
-    private final Map<Integer, Integer> stage = new HashMap<>();
+    private static final int TIMEOUT_TICKS = 40;
+
+    private final Set<Integer> seen = new HashSet<>();
+    private final Map<Integer, Pending> pending = new HashMap<>();
+
+    private static class Pending {
+        final BlockPos pos;
+        int age = 0;
+
+        Pending(BlockPos pos) {
+            this.pos = pos;
+        }
+    }
 
     @Override
     public void onInitializeClient() {
         ClientTickEvents.END_CLIENT_TICK.register(this::tick);
     }
 
-    private void tick(MinecraftClient mc) {
-        if (mc.player == null || mc.world == null || mc.interactionManager == null) return;
-        for (Entity e : mc.world.getEntities()) {
-            if (!(e instanceof PersistentProjectileEntity p) || e instanceof TridentEntity) continue;
-            if (p.getOwner() != mc.player || done.contains(p.getId())) continue;
+    private void tick(Minecraft mc) {
+        if (mc.player == null || mc.level == null || mc.gameMode == null) return;
+
+        // 1. Для каждой своей стрелы в полёте предсказываем точку приземления и ставим рельс
+        for (Entity e : mc.level.entitiesForRendering()) {
+            if (!(e instanceof Projectile p)) continue;
+            if (!e.getClass().getSimpleName().equals("Arrow")) continue; // только обычные стрелы
+            if (p.getOwner() != mc.player) continue;
+
             int id = p.getId();
-            BlockPos pos = landing.get(id);
-            if (pos == null) {
-                if (slot(mc, Items.RAIL) < 0 || slot(mc, Items.TNT_MINECART) < 0) continue;
-                pos = predict(mc, p);
-                if (pos == null) { done.add(id); continue; }
-                if (mc.player.squaredDistanceTo(Vec3d.ofCenter(pos)) > 20.25) continue;
-                landing.put(id, pos);
-                stage.put(id, 0);
+            if (seen.contains(id)) continue;
+            if (slot(mc, Items.RAIL) < 0 || slot(mc, Items.TNT_MINECART) < 0) continue;
+
+            BlockPos pos = predict(mc, p);
+            if (pos == null || mc.player.distanceToSqr(Vec3.atCenterOf(pos)) > 20.25) continue;
+
+            seen.add(id);
+            if (useItemOn(mc, Items.RAIL, pos.below(), Vec3.atCenterOf(pos.below()).add(0, 0.5, 0))) {
+                pending.put(id, new Pending(pos));
             }
-            if (stage.getOrDefault(id, 0) == 0) {
-                int s = slot(mc, Items.RAIL);
-                if (s < 0) { finish(id); continue; }
-                int prev = mc.player.getInventory().selectedSlot;
-                mc.player.getInventory().selectedSlot = s;
-                if (place(mc, pos)) stage.put(id, 1); else finish(id);
-                mc.player.getInventory().selectedSlot = prev;
-            } else {
-                int s = slot(mc, Items.TNT_MINECART);
-                if (s >= 0) {
-                    int prev = mc.player.getInventory().selectedSlot;
-                    mc.player.getInventory().selectedSlot = s;
-                    place(mc, pos);
-                    mc.player.getInventory().selectedSlot = prev;
-                }
-                finish(id);
-            }
+        }
+
+        // 2. Ставим вагонетку на рельс, когда тот появился в мире
+        Iterator<Map.Entry<Integer, Pending>> it = pending.entrySet().iterator();
+        while (it.hasNext()) {
+            Pending p = it.next().getValue();
+            p.age++;
+            if (p.age < 2) continue; // даём клиенту обновить блоки
+            boolean placed = useItemOn(mc, Items.TNT_MINECART, p.pos, Vec3.atCenterOf(p.pos));
+            if (placed || p.age > TIMEOUT_TICKS) it.remove();
         }
     }
 
-    private void finish(int id) {
-        done.add(id);
-        landing.remove(id);
-        stage.remove(id);
-    }
-
-    private BlockPos predict(MinecraftClient mc, PersistentProjectileEntity p) {
-        Vec3d pos = p.getPos();
-        Vec3d v = p.getVelocity();
+    private BlockPos predict(Minecraft mc, Projectile p) {
+        Vec3 pos = p.position();
+        Vec3 v = p.getDeltaMovement();
         for (int i = 0; i < 100; i++) {
-            Vec3d prev = pos;
+            Vec3 prev = pos;
             pos = pos.add(v);
-            boolean water = mc.world.getBlockState(BlockPos.ofFloored(prev)).getFluidState().isIn(FluidTags.WATER);
-            double d = water ? 0.6 : 0.99;
-            v = new Vec3d(v.x * d, (v.y - 0.05) * d, v.z * d);
-            BlockHitResult hit = mc.world.raycast(new RaycastContext(prev, pos, RaycastContext.ShapeType.COLLIDER, RaycastContext.FluidHandling.NONE, p));
+            boolean water = mc.level.getFluidState(BlockPos.containing(prev)).is(FluidTags.WATER);
+            double drag = water ? 0.6 : 0.99;
+            // как в ванили: сначала сопротивление, потом гравитация
+            v = v.scale(drag).subtract(0, 0.05, 0);
+
+            BlockHitResult hit = mc.level.clip(new ClipContext(
+                    prev, pos,
+                    ClipContext.Block.COLLIDER,
+                    ClipContext.Fluid.NONE,
+                    p));
             if (hit.getType() != HitResult.Type.MISS) {
                 BlockPos base = hit.getBlockPos();
-                BlockPos pref = base.offset(hit.getSide());
-                return mc.world.getBlockState(pref).isReplaceable() ? pref : base.up();
+                BlockPos pref = base.relative(hit.getDirection());
+                return mc.level.getBlockState(pref).canBeReplaced() ? pref : base.above();
             }
         }
         return null;
     }
 
-    private boolean place(MinecraftClient mc, BlockPos pos) {
-        BlockHitResult hit = new BlockHitResult(new Vec3d(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5), Direction.UP, pos.down(), false);
-        ActionResult r = mc.interactionManager.interactBlock(mc.player, Hand.MAIN_HAND, hit);
-        if (r.isAccepted()) { mc.player.swingHand(Hand.MAIN_HAND); return true; }
+    /** Кликает по target со стороны UP, держа нужный предмет в руке. */
+    private boolean useItemOn(Minecraft mc, Item item, BlockPos target, Vec3 hitPoint) {
+        int s = slot(mc, item);
+        if (s < 0) return false;
+
+        int prev = mc.player.getInventory().selected;
+        mc.player.getInventory().selected = s;
+        mc.player.connection.send(new ServerboundSetCarriedItemPacket(s));
+
+        BlockHitResult hit = new BlockHitResult(hitPoint, Direction.UP, target, false);
+        InteractionResult r = mc.gameMode.useItemOn(mc.player, InteractionHand.MAIN_HAND, hit);
+
+        mc.player.getInventory().selected = prev;
+        mc.player.connection.send(new ServerboundSetCarriedItemPacket(prev));
+
+        if (r.consumesAction()) {
+            mc.player.swing(InteractionHand.MAIN_HAND);
+            return true;
+        }
         return false;
     }
 
-    private int slot(MinecraftClient mc, Item item) {
-        for (int i = 0; i < 9; i++) if (mc.player.getInventory().getStack(i).isOf(item)) return i;
+    private int slot(Minecraft mc, Item item) {
+        for (int i = 0; i < 9; i++) {
+            if (mc.player.getInventory().getItem(i).is(item)) return i;
+        }
         return -1;
     }
 }
