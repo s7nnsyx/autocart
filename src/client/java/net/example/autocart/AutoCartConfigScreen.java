@@ -27,6 +27,12 @@ public class AutoCartConfigScreen {
                 .setSaveConsumer(v -> AutoCartConfig.aim = v)
                 .build());
 
+        general.addEntry(eb.startIntSlider(Component.literal("Скорость наведения"), AutoCartConfig.aimSpeed, 1, 20)
+                .setDefaultValue(11)
+                .setTooltip(Component.literal("20 — почти мгновенно, 1 — очень медленно"))
+                .setSaveConsumer(v -> AutoCartConfig.aimSpeed = v)
+                .build());
+
         general.addEntry(eb.startDoubleField(Component.literal("Максимальная дальность (блоки)"), AutoCartConfig.maxReach)
                 .setDefaultValue(4.5)
                 .setMin(1.0)
