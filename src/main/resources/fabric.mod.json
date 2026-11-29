@@ -1,20 +1,22 @@
 {
   "schemaVersion": 1,
-  "id": "autocart",
+  "id": "zakopt",
   "version": "${version}",
-  "name": "AutoCart",
-  "description": "Auto cart mod",
+  "name": "Zakopt",
+  "description": "Automatically places a rail and a TNT minecart at the landing point of your arrows.",
   "authors": ["s7nnsyx"],
   "license": "MIT",
   "environment": "client",
   "entrypoints": {
     "main": ["net.example.autocart.AutoCart"],
-    "client": ["net.example.autocart.AutoCartMod"]
+    "client": ["net.example.autocart.AutoCartMod"],
+    "modmenu": ["net.example.autocart.AutoCartModMenu"]
   },
   "depends": {
     "fabricloader": ">=0.20.1",
     "minecraft": "~1.21.11",
     "java": ">=21",
-    "fabric-api": "*"
+    "fabric-api": "*",
+    "cloth-config": "*"
   }
 }
