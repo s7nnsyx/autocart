@@ -27,7 +27,6 @@ import java.util.List;
 import java.util.Set;
 
 public class AutoCartMod implements ClientModInitializer {
-    private static final int AIM_TICKS = 10;
     private static final int CART_DELAY = 2;
 
     private static final int AIM_IN = 0;
@@ -42,15 +41,19 @@ public class AutoCartMod implements ClientModInitializer {
     private static class Job {
         final BlockPos pos;
         final boolean aimed;
+        final int aimTicks;
+        final int prevSlot;
         int phase;
         int t = 0;
         float startYaw, startPitch;
         float targetYaw, targetPitch;
         float origYaw, origPitch;
 
-        Job(BlockPos pos, boolean aimed, int phase) {
+        Job(BlockPos pos, boolean aimed, int aimTicks, int prevSlot, int phase) {
             this.pos = pos;
             this.aimed = aimed;
+            this.aimTicks = aimTicks;
+            this.prevSlot = prevSlot;
             this.phase = phase;
         }
     }
@@ -103,11 +106,13 @@ public class AutoCartMod implements ClientModInitializer {
                 continue;
             }
 
+            int prevSlot = mc.player.getInventory().getSelectedSlot();
+
             if (AutoCartConfig.aim) {
-                // Пока идёт поворот и установка предыдущей вагонетки, новые стрелы ждут
+                // Пока идёт поворот предыдущей установки, новые стрелы ждут
                 if (aimBusy()) continue;
 
-                Job j = new Job(pos, true, AIM_IN);
+                Job j = new Job(pos, true, 21 - AutoCartConfig.aimSpeed, prevSlot, AIM_IN);
                 j.startYaw = mc.player.getYRot();
                 j.startPitch = mc.player.getXRot();
                 j.origYaw = j.startYaw;
@@ -117,7 +122,7 @@ public class AutoCartMod implements ClientModInitializer {
                 j.targetPitch = target[1];
                 jobs.add(j);
             } else {
-                jobs.add(new Job(pos, false, RAIL));
+                jobs.add(new Job(pos, false, 1, prevSlot, RAIL));
             }
             seen.add(id);
         }
@@ -132,7 +137,7 @@ public class AutoCartMod implements ClientModInitializer {
 
             if (j.phase == AIM_IN) {
                 j.t++;
-                float k = Math.min(1f, j.t / (float) AIM_TICKS);
+                float k = Math.min(1f, j.t / (float) j.aimTicks);
                 float yaw = j.startYaw + Mth.wrapDegrees(j.targetYaw - j.startYaw) * k;
                 float pitch = j.startPitch + (j.targetPitch - j.startPitch) * k;
                 setView(mc, yaw, pitch);
@@ -172,11 +177,11 @@ public class AutoCartMod implements ClientModInitializer {
 
             if (j.phase == AIM_OUT) {
                 j.t++;
-                float k = Math.min(1f, j.t / (float) AIM_TICKS);
+                float k = Math.min(1f, j.t / (float) j.aimTicks);
                 float yaw = j.startYaw + Mth.wrapDegrees(j.origYaw - j.startYaw) * k;
                 float pitch = j.startPitch + (j.origPitch - j.startPitch) * k;
                 setView(mc, yaw, pitch);
-                if (k >= 1f) it.remove();
+                if (k >= 1f) finish(mc, j, it);
             }
         }
     }
@@ -188,9 +193,13 @@ public class AutoCartMod implements ClientModInitializer {
         return false;
     }
 
-    /** Завершает задачу и возвращает камеру на исходный взгляд. */
+    /** Завершает задачу: возвращает камеру и подсветку хотбара на прежние места. */
     private void finish(Minecraft mc, Job j, Iterator<Job> it) {
         if (j.aimed) setView(mc, j.origYaw, j.origPitch);
+        if (j.prevSlot >= 0) {
+            mc.player.getInventory().setSelectedSlot(j.prevSlot);
+            mc.player.connection.send(new ServerboundSetCarriedItemPacket(j.prevSlot));
+        }
         it.remove();
     }
 
@@ -257,20 +266,19 @@ public class AutoCartMod implements ClientModInitializer {
         return null;
     }
 
-    /** Кликает по target со стороны UP, держа нужный предмет в руке. */
+    /**
+     * Выбирает слот с предметом (он виден в хотбаре) и кликает по target.
+     * Слот не возвращается здесь: это делает finish() в конце установки.
+     */
     private boolean useItemOn(Minecraft mc, Item item, BlockPos target, Vec3 hitPoint) {
         int s = slot(mc, item);
         if (s < 0) return false;
 
-        int prev = mc.player.getInventory().getSelectedSlot();
         mc.player.getInventory().setSelectedSlot(s);
         mc.player.connection.send(new ServerboundSetCarriedItemPacket(s));
 
         BlockHitResult hit = new BlockHitResult(hitPoint, Direction.UP, target, false);
         InteractionResult r = mc.gameMode.useItemOn(mc.player, InteractionHand.MAIN_HAND, hit);
-
-        mc.player.getInventory().setSelectedSlot(prev);
-        mc.player.connection.send(new ServerboundSetCarriedItemPacket(prev));
 
         if (r.consumesAction()) {
             mc.player.swing(InteractionHand.MAIN_HAND);
