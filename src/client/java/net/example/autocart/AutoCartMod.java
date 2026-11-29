@@ -26,9 +26,6 @@ import java.util.Map;
 import java.util.Set;
 
 public class AutoCartMod implements ClientModInitializer {
-    private static final int TIMEOUT_TICKS = 40;
-    private static final double MAX_REACH = 4.5;
-
     private final Set<Integer> seen = new HashSet<>();
     private final Map<Integer, Pending> pending = new HashMap<>();
     private Object lastLevel = null;
@@ -44,10 +41,12 @@ public class AutoCartMod implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        AutoCartConfig.load();
         ClientTickEvents.END_CLIENT_TICK.register(this::tick);
     }
 
     private void tick(Minecraft mc) {
+        if (!AutoCartConfig.enabled) return;
         if (mc.player == null || mc.level == null || mc.gameMode == null) return;
 
         // При смене мира сбрасываем состояние
@@ -75,7 +74,8 @@ public class AutoCartMod implements ClientModInitializer {
                 seen.add(id);
                 continue;
             }
-            if (mc.player.distanceToSqr(Vec3.atCenterOf(pos)) > MAX_REACH * MAX_REACH) {
+            double reach = AutoCartConfig.maxReach;
+            if (mc.player.distanceToSqr(Vec3.atCenterOf(pos)) > reach * reach) {
                 seen.add(id);
                 continue;
             }
@@ -96,7 +96,7 @@ public class AutoCartMod implements ClientModInitializer {
             p.age++;
             if (p.age < 2) continue; // даём клиенту обновить блоки
             boolean placed = useItemOn(mc, Items.TNT_MINECART, p.pos, Vec3.atCenterOf(p.pos));
-            if (placed || p.age > TIMEOUT_TICKS) it.remove();
+            if (placed || p.age > AutoCartConfig.timeoutTicks) it.remove();
         }
     }
 
