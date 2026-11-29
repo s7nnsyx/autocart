@@ -7,6 +7,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
 import net.minecraft.tags.FluidTags;
+import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
@@ -19,23 +20,38 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
-import java.util.HashMap;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Iterator;
-import java.util.Map;
+import java.util.List;
 import java.util.Set;
 
 public class AutoCartMod implements ClientModInitializer {
+    private static final int AIM_TICKS = 10;
+    private static final int CART_DELAY = 2;
+
+    private static final int AIM_IN = 0;
+    private static final int RAIL = 1;
+    private static final int CART_WAIT = 2;
+    private static final int AIM_OUT = 3;
+
     private final Set<Integer> seen = new HashSet<>();
-    private final Map<Integer, Pending> pending = new HashMap<>();
+    private final List<Job> jobs = new ArrayList<>();
     private Object lastLevel = null;
 
-    private static class Pending {
+    private static class Job {
         final BlockPos pos;
-        int age = 0;
+        final boolean aimed;
+        int phase;
+        int t = 0;
+        float startYaw, startPitch;
+        float targetYaw, targetPitch;
+        float origYaw, origPitch;
 
-        Pending(BlockPos pos) {
+        Job(BlockPos pos, boolean aimed, int phase) {
             this.pos = pos;
+            this.aimed = aimed;
+            this.phase = phase;
         }
     }
 
@@ -52,13 +68,13 @@ public class AutoCartMod implements ClientModInitializer {
         // При смене мира сбрасываем состояние
         if (mc.level != lastLevel) {
             seen.clear();
-            pending.clear();
+            jobs.clear();
             lastLevel = mc.level;
         }
 
         Set<Integer> liveArrows = new HashSet<>();
 
-        // 1. Для каждой своей стрелы в полёте предсказываем точку приземления и ставим рельс
+        // 1. Для каждой своей стрелы в полёте предсказываем точку приземления
         for (Entity e : mc.level.entitiesForRendering()) {
             if (!(e instanceof Projectile p)) continue;
             if (e.getType() != EntityType.ARROW) continue;
@@ -74,30 +90,146 @@ public class AutoCartMod implements ClientModInitializer {
                 seen.add(id);
                 continue;
             }
+
             double reach = AutoCartConfig.maxReach;
             if (mc.player.distanceToSqr(Vec3.atCenterOf(pos)) > reach * reach) {
                 seen.add(id);
                 continue;
             }
 
-            seen.add(id);
-            if (useItemOn(mc, Items.RAIL, pos.below(), Vec3.atCenterOf(pos.below()).add(0, 0.5, 0))) {
-                pending.put(id, new Pending(pos));
+            // Всегда: не ставим сквозь блоки и не ставим сзади
+            if (!visible(mc, pos)) {
+                seen.add(id);
+                continue;
             }
+
+            if (AutoCartConfig.aim) {
+                // Пока идёт поворот и установка предыдущей вагонетки, новые стрелы ждут
+                if (aimBusy()) continue;
+
+                Job j = new Job(pos, true, AIM_IN);
+                j.startYaw = mc.player.getYRot();
+                j.startPitch = mc.player.getXRot();
+                j.origYaw = j.startYaw;
+                j.origPitch = j.startPitch;
+                float[] target = angles(mc, pos);
+                j.targetYaw = target[0];
+                j.targetPitch = target[1];
+                jobs.add(j);
+            } else {
+                jobs.add(new Job(pos, false, RAIL));
+            }
+            seen.add(id);
         }
 
         // Забываем стрелы, которых уже нет в мире
         seen.retainAll(liveArrows);
 
-        // 2. Ставим вагонетку на рельс, когда тот появился в мире
-        Iterator<Map.Entry<Integer, Pending>> it = pending.entrySet().iterator();
+        // 2. Выполняем установки по шагам
+        Iterator<Job> it = jobs.iterator();
         while (it.hasNext()) {
-            Pending p = it.next().getValue();
-            p.age++;
-            if (p.age < 2) continue; // даём клиенту обновить блоки
-            boolean placed = useItemOn(mc, Items.TNT_MINECART, p.pos, Vec3.atCenterOf(p.pos));
-            if (placed || p.age > AutoCartConfig.timeoutTicks) it.remove();
+            Job j = it.next();
+
+            if (j.phase == AIM_IN) {
+                j.t++;
+                float k = Math.min(1f, j.t / (float) AIM_TICKS);
+                float yaw = j.startYaw + Mth.wrapDegrees(j.targetYaw - j.startYaw) * k;
+                float pitch = j.startPitch + (j.targetPitch - j.startPitch) * k;
+                setView(mc, yaw, pitch);
+                if (k < 1f) continue;
+                setView(mc, j.targetYaw, j.targetPitch);
+                j.phase = RAIL;
+            }
+
+            if (j.phase == RAIL) {
+                boolean railed = useItemOn(mc, Items.RAIL, j.pos.below(),
+                        Vec3.atCenterOf(j.pos.below()).add(0, 0.5, 0));
+                if (!railed) {
+                    finish(mc, j, it);
+                    continue;
+                }
+                j.phase = CART_WAIT;
+                j.t = 0;
+                continue;
+            }
+
+            if (j.phase == CART_WAIT) {
+                if (j.aimed) setView(mc, j.targetYaw, j.targetPitch);
+                j.t++;
+                if (j.t < CART_DELAY) continue;
+
+                boolean placed = useItemOn(mc, Items.TNT_MINECART, j.pos, Vec3.atCenterOf(j.pos));
+                if (placed && j.aimed) {
+                    j.phase = AIM_OUT;
+                    j.t = 0;
+                    j.startYaw = j.targetYaw;
+                    j.startPitch = j.targetPitch;
+                } else if (placed || j.t > AutoCartConfig.timeoutTicks) {
+                    finish(mc, j, it);
+                }
+                continue;
+            }
+
+            if (j.phase == AIM_OUT) {
+                j.t++;
+                float k = Math.min(1f, j.t / (float) AIM_TICKS);
+                float yaw = j.startYaw + Mth.wrapDegrees(j.origYaw - j.startYaw) * k;
+                float pitch = j.startPitch + (j.origPitch - j.startPitch) * k;
+                setView(mc, yaw, pitch);
+                if (k >= 1f) it.remove();
+            }
         }
+    }
+
+    private boolean aimBusy() {
+        for (Job j : jobs) {
+            if (j.aimed) return true;
+        }
+        return false;
+    }
+
+    /** Завершает задачу и возвращает камеру на исходный взгляд. */
+    private void finish(Minecraft mc, Job j, Iterator<Job> it) {
+        if (j.aimed) setView(mc, j.origYaw, j.origPitch);
+        it.remove();
+    }
+
+    private static void setView(Minecraft mc, float yaw, float pitch) {
+        mc.player.setYRot(yaw);
+        mc.player.setXRot(pitch);
+    }
+
+    private static Vec3 aimPoint(BlockPos pos) {
+        return new Vec3(pos.getX() + 0.5, pos.getY() + 0.1, pos.getZ() + 0.5);
+    }
+
+    /** Возвращает {yaw, pitch}, которые смотрят на точку установки. */
+    private static float[] angles(Minecraft mc, BlockPos pos) {
+        Vec3 eye = mc.player.getEyePosition();
+        Vec3 target = aimPoint(pos);
+        double dx = target.x - eye.x;
+        double dy = target.y - eye.y;
+        double dz = target.z - eye.z;
+        double horiz = Math.sqrt(dx * dx + dz * dz);
+        float yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
+        float pitch = (float) -Math.toDegrees(Math.atan2(dy, horiz));
+        return new float[]{yaw, pitch};
+    }
+
+    /** Точка видна, если она впереди игрока и между глазами и ней нет блоков. */
+    private static boolean visible(Minecraft mc, BlockPos pos) {
+        Vec3 eye = mc.player.getEyePosition();
+        Vec3 target = aimPoint(pos);
+        Vec3 look = mc.player.getViewVector(1.0F);
+        if (target.subtract(eye).dot(look) <= 0) return false;
+
+        BlockHitResult hit = mc.level.clip(new ClipContext(
+                eye, target,
+                ClipContext.Block.COLLIDER,
+                ClipContext.Fluid.NONE,
+                mc.player));
+        if (hit.getType() == HitResult.Type.MISS) return true;
+        return hit.getBlockPos().equals(pos) || hit.getBlockPos().equals(pos.below());
     }
 
     private BlockPos predict(Minecraft mc, Projectile p) {
