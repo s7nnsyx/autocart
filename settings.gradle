@@ -9,5 +9,5 @@ pluginManagement {
     }
 }
 
-// Имя проекта задаёт имя итогового jar: sinopt-1.0.0.jar
-rootProject.name = 'sinopt'
+// Имя проекта задаёт имя итогового jar: zakopt-1.1.0.jar
+rootProject.name = 'zakopt'
