@@ -21,6 +21,12 @@ public class AutoCartConfigScreen {
                 .setSaveConsumer(v -> AutoCartConfig.enabled = v)
                 .build());
 
+        general.addEntry(eb.startBooleanToggle(Component.literal("Aim"), AutoCartConfig.aim)
+                .setDefaultValue(false)
+                .setTooltip(Component.literal("Камера поворачивается к месту установки и возвращается обратно"))
+                .setSaveConsumer(v -> AutoCartConfig.aim = v)
+                .build());
+
         general.addEntry(eb.startDoubleField(Component.literal("Максимальная дальность (блоки)"), AutoCartConfig.maxReach)
                 .setDefaultValue(4.5)
                 .setMin(1.0)
